@@ -204,7 +204,23 @@ def check_tokens():
             log("Threads:", r.get("username") or str(r)[:150], "| ID đúng là:", r.get("id"), "| ID đã nhập khớp:", str(r.get("id")) == E.get("THREADS_USER_ID", "").strip())
         except Exception as e: log("Threads: lỗi", type(e).__name__)
 
+def probe_threads():
+    """Creates (but never publishes) Threads containers to see which kind of input the API accepts."""
+    uid, tok = E["THREADS_USER_ID"], E["THREADS_TOKEN"]
+    base = f"https://graph.threads.net/v1.0/{uid}"
+    tests = [("văn bản", {"media_type": "TEXT", "text": "probe"}),
+             ("video mẫu công khai", {"media_type": "VIDEO", "video_url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"})]
+    for name, data in tests:
+        c = requests.post(f"{base}/threads", data={**data, "access_token": tok}, timeout=60).json()
+        if "id" not in c: log("Probe", name, "tạo lỗi:", str(c)[:250]); continue
+        for _ in range(12):
+            st = requests.get(f"https://graph.threads.net/v1.0/{c['id']}", params={"fields": "status,error_message", "access_token": tok}).json()
+            if st.get("status") in ("FINISHED", "ERROR", "EXPIRED"): break
+            time.sleep(10)
+        log("Probe", name, "->", st)
+
 def main():
+    if E.get("THREADS_PROBE") == "1": probe_threads(); return
     if E.get("DRY_RUN") == "1": check_tokens()
     if E.get("CHECK_ONLY") == "1": return
     posted = json.loads(STATE.read_text()) if STATE.exists() else {}

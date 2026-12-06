@@ -43,6 +43,7 @@ jobs:
           TIKTOK_DIRECT: ${{ vars.TIKTOK_DIRECT }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           THREADS_ONLY: ${{ inputs.threads_only && '1' || '0' }}
+          THREADS_PROBE: ${{ vars.THREADS_PROBE }}
           CHECK_ONLY: ${{ inputs.check_only && '1' || '0' }}
       - if: always()
         uses: actions/upload-artifact@v4
