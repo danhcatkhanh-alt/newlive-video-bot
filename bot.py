@@ -139,6 +139,29 @@ def render(src, street, price, out, out_fb, used=()):
          "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(out_fb)])
     return music.stem if music else "(không nhạc)"
 
+def host_video(path):
+    """Threads cannot download Facebook CDN links, so the video is put on a temporary branch of this (public) repo
+    and fetched from raw.githubusercontent.com. Returns (url, cleanup_function)."""
+    import tempfile, uuid
+    repo, tok = E["GITHUB_REPOSITORY"], E["GITHUB_TOKEN"]
+    name = f"v-{uuid.uuid4().hex[:12]}.mp4"
+    tmp = Path(tempfile.mkdtemp()); (tmp / name).write_bytes(Path(path).read_bytes())
+    git = lambda *a, **k: subprocess.run(["git", *a], cwd=tmp, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **k)
+    git("init", "-q", "-b", "threads-media"); git("add", name)
+    git("-c", "user.name=newlive-bot", "-c", "user.email=bot@users.noreply.github.com", "commit", "-qm", "video tam cho Threads")
+    remote = f"https://x-access-token:{tok}@github.com/{repo}.git"
+    git("push", "-q", "--force", remote, "threads-media")
+    url = f"https://raw.githubusercontent.com/{repo}/threads-media/{name}"
+    for _ in range(12):  # wait until raw.githubusercontent serves it
+        h = requests.head(url, timeout=30)
+        if h.status_code == 200: break
+        time.sleep(5)
+    log("Link video Threads:", f"raw.githubusercontent.com/.../{name}", "| HTTP", h.status_code, "|", h.headers.get("content-type"))
+    def cleanup():
+        try: git("push", "-q", remote, "--delete", "threads-media")
+        except Exception: pass
+    return url, cleanup
+
 def fb_source_url(vid):
     """Public CDN link of the uploaded Facebook video; Threads needs a URL (a service account cannot store files on Drive)."""
     for _ in range(40):
@@ -159,6 +182,11 @@ def post_facebook(path, caption, published=True):
                           data={"access_token": E["FB_PAGE_TOKEN"], "description": caption, "published": "true" if published else "false"},
                           files={"source": fh}, timeout=600)
     r.raise_for_status(); return r.json()["id"]
+
+def threads_via_repo(path, caption):
+    url, cleanup = host_video(path)
+    try: return post_threads(url, caption)
+    finally: cleanup()
 
 def post_threads(url, caption):
     uid, tok = E["THREADS_USER_ID"], E["THREADS_TOKEN"]
@@ -212,8 +240,8 @@ def probe_threads():
     w = ROOT / "work"; w.mkdir(exist_ok=True)
     flower = w / "flower.mp4"
     flower.write_bytes(requests.get("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", timeout=60).content)
-    vid = post_facebook(flower, "probe", published=False)  # hidden (unpublished) Facebook video, never shown on the Page
-    tests.append(("video mẫu qua link Facebook", {"media_type": "VIDEO", "video_url": fb_source_url(vid)}))
+    url, cleanup = host_video(flower)
+    tests.append(("video mẫu qua link kho GitHub", {"media_type": "VIDEO", "video_url": url}))
     for name, data in tests[::-1][:1] if E.get("PROBE_LAST") == "1" else tests:
         c = requests.post(f"{base}/threads", data={**data, "access_token": tok}, timeout=60).json()
         if "id" not in c: log("Probe", name, "tạo lỗi:", str(c)[:250]); continue
@@ -241,8 +269,7 @@ def main():
     used = [r.get("song") for r in posted.values()]
     song = render(src, street, price, out, out_fb, used)
     if E.get("THREADS_ONLY") == "1":  # test: newest Drive video -> Threads only (video is hosted as a hidden, unpublished Facebook video)
-        vid = post_facebook(out_fb, caption, published=False)
-        log("threads", "OK", post_threads(fb_source_url(vid), caption)); return
+        log("threads", "OK", threads_via_repo(out_fb, caption)); return
     if E.get("DRY_RUN") == "1" or not any(E.get(k) for k in ("FB_PAGE_TOKEN", "THREADS_TOKEN", "TIKTOK_TOKEN")):
         log("Chạy thử: chỉ làm video, không đăng, không ghi posted.json"); return
     rec = {"name": f["name"], "time": time.strftime("%Y-%m-%d %H:%M"), "song": song}
@@ -252,7 +279,7 @@ def main():
     run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(out), "-c:v", "copy", "-an", str(out_tt)])
     for name, fn in [("tiktok", lambda: post_tiktok(out_tt, caption)),
                      ("facebook", lambda: post_facebook(out, caption)),
-                     ("threads", lambda: post_threads(fb_source_url(rec["facebook"]), caption))]:
+                     ("threads", lambda: threads_via_repo(out_fb, caption))]:
         need = {"tiktok": "TIKTOK_TOKEN", "facebook": "FB_PAGE_TOKEN", "threads": "THREADS_TOKEN"}[name]
         if not E.get(need): rec[name] = "chưa nối"; log(name, "bỏ qua, chưa có", need); continue
         try: rec[name] = fn(); log(name, "OK", rec[name])
