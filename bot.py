@@ -186,7 +186,7 @@ def main():
     if E.get("DRY_RUN") == "1" and E.get("FB_PAGE_TOKEN"): check_tokens()
     posted = json.loads(STATE.read_text()) if STATE.exists() else {}
     svc = drive()
-    f = pick(svc, posted)
+    f = pick(svc, {} if E.get('DRY_RUN') == '1' else posted)  # preview ignores the posted list
     if not f: log("Hết video mới, bỏ qua."); return
     street, price, qnum = parse_name(f["name"])
     try: log("Nhạc từ Drive:", fetch_drive_music(svc), "bài")
