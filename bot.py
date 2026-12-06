@@ -143,7 +143,13 @@ def fb_source_url(vid):
     """Public CDN link of the uploaded Facebook video; Threads needs a URL (a service account cannot store files on Drive)."""
     for _ in range(40):
         r = requests.get(f"{G}/{vid}", params={"fields": "source,status", "access_token": E["FB_PAGE_TOKEN"]}).json()
-        if r.get("source"): return r["source"]
+        if r.get("source"):
+            try:
+                h = requests.head(r["source"], allow_redirects=True, timeout=30)
+                from urllib.parse import urlparse
+                log("Link video:", urlparse(r["source"]).netloc, "| HTTP", h.status_code, "|", h.headers.get("content-type"), "|", h.headers.get("content-length"), "| trạng thái FB:", r.get("status"))
+            except Exception as e: log("Link video: không kiểm tra được", type(e).__name__)
+            return r["source"]
         time.sleep(15)
     raise RuntimeError("Facebook chưa xử lý xong video, không lấy được link cho Threads")
 
