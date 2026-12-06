@@ -26,8 +26,10 @@ def parse_name(name):
     return f"{street} - Quận {num}", price, num
 
 def pick(svc, posted):
-    q = f"'{E['GDRIVE_FOLDER_ID']}' in parents and mimeType contains 'video/' and trashed=false"
-    files = svc.files().list(q=q, orderBy="createdTime", fields="files(id,name)").execute()["files"]
+    fid = re.sub(r"[?#].*", "", E["GDRIVE_FOLDER_ID"].strip()).rstrip("/").split("/")[-1]  # accepts the full link too
+    q = f"'{fid}' in parents and mimeType contains 'video/' and trashed=false"
+    files = svc.files().list(q=q, orderBy="createdTime", fields="files(id,name)",
+                         supportsAllDrives=True, includeItemsFromAllDrives=True).execute()["files"]
     return next((f for f in files if f["id"] not in posted), None)
 
 def download(svc, fid, out):
