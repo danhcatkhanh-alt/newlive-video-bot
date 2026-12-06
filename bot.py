@@ -148,7 +148,15 @@ def post_tiktok(path, caption):
                          "Content-Range": f"bytes 0-{size-1}/{size}"}, timeout=600)
     u.raise_for_status(); return d["publish_id"] + ("" if direct else " (nháp)")
 
+def check_tokens():
+    """Prints which accounts the saved tokens can reach (no posting, no secrets printed)."""
+    try:
+        r = requests.get(f"{G}/{E['FB_PAGE_ID']}", params={"fields": "name", "access_token": E["FB_PAGE_TOKEN"]}, timeout=30).json()
+        log("Facebook:", r.get("name") or r)
+    except Exception as e: log("Facebook: lỗi", type(e).__name__)
+
 def main():
+    if E.get("DRY_RUN") == "1" and E.get("FB_PAGE_TOKEN"): check_tokens()
     posted = json.loads(STATE.read_text()) if STATE.exists() else {}
     svc = drive()
     f = pick(svc, posted)
