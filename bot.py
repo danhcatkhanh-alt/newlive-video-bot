@@ -165,7 +165,9 @@ def main():
     rec = {"name": f["name"], "time": time.strftime("%Y-%m-%d %H:%M"), "song": song}
     posted[f["id"]] = rec; STATE.write_text(json.dumps(posted, ensure_ascii=False, indent=1))  # mark first: never post twice
     errors = []
-    for name, fn in [("tiktok", lambda: post_tiktok(out, caption)),
+    out_tt = work / f"{street}_tiktok.mp4"  # no music: trending sound is added in the TikTok app when posting the draft
+    run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(out), "-c:v", "copy", "-an", str(out_tt)])
+    for name, fn in [("tiktok", lambda: post_tiktok(out_tt, caption)),
                      ("facebook", lambda: post_facebook(out_fb, caption)),
                      ("threads", lambda: post_threads(fb_source_url(rec["facebook"]), caption))]:
         try: rec[name] = fn(); log(name, "OK", rec[name])
