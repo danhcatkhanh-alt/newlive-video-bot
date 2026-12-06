@@ -1,0 +1,167 @@
+"""NewLive room-video bot: Google Drive -> ffmpeg 30s template -> Facebook Page, Threads, TikTok.
+Runs on GitHub Actions at 11:00 and 21:00 (VN). State lives in posted.json (committed back)."""
+import json, os, re, random, subprocess, sys, time, requests
+from pathlib import Path
+from google.oauth2 import service_account
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseDownload, MediaFileUpload
+
+ROOT = Path(__file__).parent
+STATE = ROOT / "posted.json"
+E = os.environ
+G = "https://graph.facebook.com/v21.0"
+
+def log(*a): print(*a, flush=True)
+
+def drive():
+    info = json.loads(E["GDRIVE_SA_JSON"])
+    creds = service_account.Credentials.from_service_account_info(info, scopes=["https://www.googleapis.com/auth/drive"])
+    return build("drive", "v3", credentials=creds)
+
+def parse_name(name):
+    """'Ba Tháng Hai Q10 - nhinh 5.mp4' -> ('Ba Tháng Hai - Quận 10', '5', '10')"""
+    m = re.match(r"(?i)\s*(.+?)\s+Q\.?\s*(\d+)\s*-\s*nh[iỉ]nh\s*([\d.,]+)", Path(name).stem)
+    if not m: raise ValueError(f"Tên file sai mẫu '<Tên đường> Q<số> - nhinh <giá>': {name}")
+    street, num, price = m.group(1).strip(" -"), m.group(2), m.group(3).replace(",", ".")
+    return f"{street} - Quận {num}", price, num
+
+def pick(svc, posted):
+    q = f"'{E['GDRIVE_FOLDER_ID']}' in parents and mimeType contains 'video/' and trashed=false"
+    files = svc.files().list(q=q, orderBy="createdTime", fields="files(id,name)").execute()["files"]
+    return next((f for f in files if f["id"] not in posted), None)
+
+def download(svc, fid, out):
+    with open(out, "wb") as fh:
+        dl = MediaIoBaseDownload(fh, svc.files().get_media(fileId=fid))
+        done = False
+        while not done: _, done = dl.next_chunk()
+
+def run(cmd): log("$", " ".join(cmd)); subprocess.run(cmd, check=True)
+
+def text_png(text, font, size, out, fill, stroke, sw, max_w=None, gradient=None, burst=False, emoji=False):
+    """Render one styled caption to a transparent PNG (PIL handles Vietnamese and the emoji)."""
+    import math
+    from PIL import Image, ImageDraw, ImageFont
+    a = ROOT / "assets"
+    ft = ImageFont.truetype(str(a / font), size)
+    if max_w:
+        while ft.getbbox(text, stroke_width=sw)[2] > max_w and size > 30:
+            size -= 2; ft = ImageFont.truetype(str(a / font), size)
+    l, t, r, b = ft.getbbox(text, stroke_width=sw); tw, th = r - l, b - t
+    k = Image.open(a / "khoai.png").convert("RGBA") if emoji else None
+    if k: k.thumbnail((int(th * 1.3), int(th * 1.3)))
+    pad = 40 if burst else 10
+    W = tw + 2 * pad + (k.width + 6 if k else 0); H = th + 2 * pad
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    if burst:
+        cx, cy, rx, ry, n = pad + tw / 2, H / 2, tw / 2 + pad - 4, H / 2 - 4, 22
+        d.polygon([(cx + (rx if i % 2 == 0 else rx - 14) * math.cos(math.pi * i / n),
+                    cy + (ry if i % 2 == 0 else ry - 12) * math.sin(math.pi * i / n)) for i in range(2 * n)],
+                  fill=(255, 221, 0, 235))
+    pos = (pad - l, pad - t)
+    if gradient:
+        d.text(pos, text, font=ft, fill=stroke, stroke_width=sw, stroke_fill=stroke)
+        mask = Image.new("L", (W, H), 0); ImageDraw.Draw(mask).text(pos, text, font=ft, fill=255)
+        g = Image.new("RGBA", (W, H))
+        for y in range(H):
+            f = y / H; c = tuple(int(gradient[0][i] * (1 - f) + gradient[1][i] * f) for i in range(3))
+            ImageDraw.Draw(g).line([(0, y), (W, y)], fill=c + (255,))
+        im.paste(g, (0, 0), mask)
+    else:
+        d.text(pos, text, font=ft, fill=fill, stroke_width=sw, stroke_fill=stroke)
+    if k: im.alpha_composite(k, (pad + tw + 6, int(H / 2 - k.height / 2)))
+    im.save(out)
+
+def render(src, street, price, out, out_fb):
+    """Copies the NewLive template: street title ~1-3s, 'Nhỉnh X🍠' all the time, 'Newlive có phòng xịn' at the bottom."""
+    a = ROOT / "assets"
+    songs = sorted((a / "music").glob("*.mp3"))
+    music = random.choice(songs) if songs else None  # no music yet -> silent track
+    p_st, p_pr, p_nl = (out.with_suffix(f".{n}.png") for n in ("street", "price", "nl"))
+    text_png(street.upper(), "BeVietnamPro-ExtraBoldItalic.ttf", 84, p_st, "black", "white", 5, max_w=1000)
+    text_png(f"Nhỉnh {price}", "BeVietnamPro-ExtraBold.ttf", 56, p_pr, None, (20, 40, 90), 4,
+             gradient=((120, 255, 120), (0, 200, 230)), burst=True, emoji=True)
+    text_png("Newlive có phòng xịn", "ZillaSlab-Bold.ttf", 76, p_nl, "white", (0, 0, 0, 90), 3)
+    vf = (
+        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,trim=0:30,setpts=PTS-STARTPTS[bg];"
+        "[2:v]format=rgba,fade=in:st=0.8:d=0.3:alpha=1,fade=out:st=2.7:d=0.3:alpha=1[st];"
+        "[bg][5:v]overlay=(W-w)/2:510-h/2:enable='lt(t,0.1)'[v0];"  # frame 0 = TikTok cover: street + price
+        "[v0][st]overlay=(W-w)/2:510-h/2:enable='between(t,0.8,3)'[v1];"
+        "[v1][3:v]overlay=(W-w)/2+20:585-h/2[v2];"
+        "[v2][4:v]overlay=(W-w)/2:1735-h/2[v]"
+    )
+    run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(src), *(["-stream_loop", "-1", "-i", str(music)] if music else ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]),
+         "-loop", "1", "-t", "30", "-i", str(p_st), "-i", str(p_pr), "-i", str(p_nl), "-i", str(p_st),
+         "-filter_complex", vf, "-map", "[v]", "-map", "1:a",
+         "-af", "atrim=0:30,afade=t=out:st=28.5:d=1.5", "-t", "30",
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)])
+    run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(out), "-vf", "scale=720:-2", "-c:v", "libx264", "-b:v", "1500k",
+         "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(out_fb)])
+    return music.stem if music else "(không nhạc)"
+
+def public_url(svc, path):
+    """Upload rendered file to Drive, make it public, return a direct link (Threads needs a URL)."""
+    f = svc.files().create(body={"name": path.name, "parents": [E["GDRIVE_FOLDER_ID"]]},
+                           media_body=MediaFileUpload(str(path), resumable=True), fields="id").execute()
+    svc.permissions().create(fileId=f["id"], body={"type": "anyone", "role": "reader"}).execute()
+    return f"https://drive.google.com/uc?export=download&id={f['id']}", f["id"]
+
+def post_facebook(path, caption):
+    with open(path, "rb") as fh:
+        r = requests.post(f"https://graph-video.facebook.com/v21.0/{E['FB_PAGE_ID']}/videos",
+                          data={"access_token": E["FB_PAGE_TOKEN"], "description": caption},
+                          files={"source": fh}, timeout=600)
+    r.raise_for_status(); return r.json()["id"]
+
+def post_threads(url, caption):
+    uid, tok = E["THREADS_USER_ID"], E["THREADS_TOKEN"]
+    base = f"https://graph.threads.net/v1.0/{uid}"
+    c = requests.post(f"{base}/threads", data={"media_type": "VIDEO", "video_url": url, "text": caption,
+                                               "access_token": tok}, timeout=60)
+    c.raise_for_status(); cid = c.json()["id"]
+    for _ in range(40):
+        s = requests.get(f"https://graph.threads.net/v1.0/{cid}", params={"fields": "status", "access_token": tok}).json()
+        if s.get("status") == "FINISHED": break
+        if s.get("status") == "ERROR": raise RuntimeError(f"Threads xử lý lỗi: {s}")
+        time.sleep(15)
+    p = requests.post(f"{base}/threads_publish", data={"creation_id": cid, "access_token": tok}, timeout=60)
+    p.raise_for_status(); return p.json()["id"]
+
+def post_tiktok(path, caption):
+    """Uses Direct Post if the TikTok app is audited (TIKTOK_DIRECT=1), else sends to the TikTok inbox as a draft."""
+    tok = E["TIKTOK_TOKEN"]; size = path.stat().st_size
+    direct = E.get("TIKTOK_DIRECT") == "1"
+    url = "https://open.tiktokapis.com/v2/post/publish/" + ("video/init/" if direct else "inbox/video/init/")
+    body = {"source_info": {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": size, "total_chunk_count": 1}}
+    if direct: body["post_info"] = {"title": caption, "privacy_level": "PUBLIC_TO_EVERYONE"}
+    r = requests.post(url, json=body, headers={"Authorization": f"Bearer {tok}"}, timeout=60)
+    r.raise_for_status(); d = r.json()["data"]
+    with open(path, "rb") as fh:
+        u = requests.put(d["upload_url"], data=fh, headers={"Content-Type": "video/mp4",
+                         "Content-Range": f"bytes 0-{size-1}/{size}"}, timeout=600)
+    u.raise_for_status(); return d["publish_id"] + ("" if direct else " (nháp)")
+
+def main():
+    posted = json.loads(STATE.read_text()) if STATE.exists() else {}
+    svc = drive()
+    f = pick(svc, posted)
+    if not f: log("Hết video mới, bỏ qua."); return
+    street, price, qnum = parse_name(f["name"])
+    caption = f"{street} | Nhỉnh {price}🍠 #phongtrogiare #phongtrosinhvien #canhodichvu #canhoquan{qnum} #newlivechothue"[:150]
+    work = ROOT / "work"; work.mkdir(exist_ok=True)
+    src, out, out_fb = work / "src.mp4", work / f"{street}.mp4", work / f"{street}_fb.mp4"
+    download(svc, f["id"], src)
+    song = render(src, street, price, out, out_fb)
+    rec = {"name": f["name"], "time": time.strftime("%Y-%m-%d %H:%M"), "song": song}
+    posted[f["id"]] = rec; STATE.write_text(json.dumps(posted, ensure_ascii=False, indent=1))  # mark first: never post twice
+    errors = []
+    for name, fn in [("tiktok", lambda: post_tiktok(out, caption)),
+                     ("facebook", lambda: post_facebook(out_fb, caption)),
+                     ("threads", lambda: post_threads(public_url(svc, out_fb)[0], caption))]:
+        try: rec[name] = fn(); log(name, "OK", rec[name])
+        except Exception as e: rec[name] = f"LỖI: {e}"; errors.append(name); log(name, "LỖI", e)
+    STATE.write_text(json.dumps(posted, ensure_ascii=False, indent=1))
+    if errors: sys.exit(f"Lỗi khi đăng: {', '.join(errors)}")
+
+if __name__ == "__main__": main()
