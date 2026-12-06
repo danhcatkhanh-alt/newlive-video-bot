@@ -215,7 +215,7 @@ def main():
     used = [r.get("song") for r in posted.values()]
     song = render(src, street, price, out, out_fb, used)
     if E.get("THREADS_ONLY") == "1":  # test: newest Drive video -> Threads only (video is hosted as a hidden, unpublished Facebook video)
-        vid = post_facebook(out, caption, published=False)
+        vid = post_facebook(out_fb, caption, published=False)
         log("threads", "OK", post_threads(fb_source_url(vid), caption)); return
     if E.get("DRY_RUN") == "1" or not any(E.get(k) for k in ("FB_PAGE_TOKEN", "THREADS_TOKEN", "TIKTOK_TOKEN")):
         log("Chạy thử: chỉ làm video, không đăng, không ghi posted.json"); return
