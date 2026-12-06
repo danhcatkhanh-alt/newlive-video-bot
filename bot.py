@@ -191,6 +191,8 @@ def check_tokens():
     if E.get("THREADS_TOKEN"):
         try:
             r = requests.get("https://graph.threads.net/v1.0/me", params={"fields": "id,username", "access_token": E["THREADS_TOKEN"]}, timeout=30).json()
+            rf = requests.get("https://graph.threads.net/refresh_access_token", params={"grant_type": "th_refresh_token", "access_token": E["THREADS_TOKEN"]}, timeout=30).json()
+            log("Threads gia hạn thử:", "OK, sống thêm (giây)=" + str(rf.get("expires_in")) if rf.get("access_token") else str(rf.get("error", rf))[:200])
             log("Threads:", r.get("username") or str(r)[:150], "| ID đúng là:", r.get("id"), "| ID đã nhập khớp:", str(r.get("id")) == E.get("THREADS_USER_ID", "").strip())
         except Exception as e: log("Threads: lỗi", type(e).__name__)
 
