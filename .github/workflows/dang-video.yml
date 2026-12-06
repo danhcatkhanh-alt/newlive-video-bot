@@ -3,7 +3,12 @@ on:
   schedule:
     - cron: "0 4 * * *"   # 11:00 VN
     - cron: "0 14 * * *"  # 21:00 VN
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Chỉ làm video để xem, không đăng"
+        type: boolean
+        default: true
 permissions:
   contents: write
 concurrency: dang-video
@@ -27,6 +32,14 @@ jobs:
           THREADS_TOKEN: ${{ secrets.THREADS_TOKEN }}
           TIKTOK_TOKEN: ${{ secrets.TIKTOK_TOKEN }}
           TIKTOK_DIRECT: ${{ vars.TIKTOK_DIRECT }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video
+          path: work/*.mp4
+          if-no-files-found: ignore
+          retention-days: 7
       - if: always()
         run: |
           git config user.name "newlive-bot"; git config user.email "bot@users.noreply.github.com"
