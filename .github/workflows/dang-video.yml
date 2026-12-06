@@ -10,6 +10,10 @@ on:
         description: "Chỉ làm video để xem, không đăng"
         type: boolean
         default: true
+      threads_only:
+        description: "Thử đăng video mới nhất chỉ lên Threads"
+        type: boolean
+        default: false
       check_only:
         description: "Chỉ kiểm tra mã đăng nhập, không làm video"
         type: boolean
@@ -38,6 +42,7 @@ jobs:
           TIKTOK_TOKEN: ${{ secrets.TIKTOK_TOKEN }}
           TIKTOK_DIRECT: ${{ vars.TIKTOK_DIRECT }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          THREADS_ONLY: ${{ inputs.threads_only && '1' || '0' }}
           CHECK_ONLY: ${{ inputs.check_only && '1' || '0' }}
       - if: always()
         uses: actions/upload-artifact@v4

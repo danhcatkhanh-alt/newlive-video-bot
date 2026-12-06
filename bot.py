@@ -42,7 +42,7 @@ def pick(svc, posted):
     q = f"'{fid}' in parents and mimeType contains 'video/' and trashed=false"
     files = svc.files().list(q=q, orderBy="createdTime", fields="files(id,name)",
                          supportsAllDrives=True, includeItemsFromAllDrives=True).execute()["files"]
-    if E.get("DRY_RUN") == "1": files = files[::-1]  # preview: newest upload first
+    if E.get("DRY_RUN") == "1" or E.get("THREADS_ONLY") == "1": files = files[::-1]  # preview: newest upload first
     return next((f for f in files if f["id"] not in posted), None)
 
 def fetch_drive_music(svc):
@@ -147,10 +147,10 @@ def fb_source_url(vid):
         time.sleep(15)
     raise RuntimeError("Facebook chưa xử lý xong video, không lấy được link cho Threads")
 
-def post_facebook(path, caption):
+def post_facebook(path, caption, published=True):
     with open(path, "rb") as fh:
         r = requests.post(f"https://graph-video.facebook.com/v21.0/{E['FB_PAGE_ID']}/videos",
-                          data={"access_token": E["FB_PAGE_TOKEN"], "description": caption},
+                          data={"access_token": E["FB_PAGE_TOKEN"], "description": caption, "published": "true" if published else "false"},
                           files={"source": fh}, timeout=600)
     r.raise_for_status(); return r.json()["id"]
 
@@ -203,7 +203,7 @@ def main():
     if E.get("CHECK_ONLY") == "1": return
     posted = json.loads(STATE.read_text()) if STATE.exists() else {}
     svc = drive()
-    f = pick(svc, {} if E.get('DRY_RUN') == '1' else posted)  # preview ignores the posted list
+    f = pick(svc, {} if E.get('DRY_RUN') == '1' or E.get('THREADS_ONLY') == '1' else posted)  # preview ignores the posted list
     if not f: log("Hết video mới, bỏ qua."); return
     street, price, qnum = parse_name(f["name"])
     try: log("Nhạc từ Drive:", fetch_drive_music(svc), "bài")
@@ -214,6 +214,9 @@ def main():
     download(svc, f["id"], src)
     used = [r.get("song") for r in posted.values()]
     song = render(src, street, price, out, out_fb, used)
+    if E.get("THREADS_ONLY") == "1":  # test: newest Drive video -> Threads only (video is hosted as a hidden, unpublished Facebook video)
+        vid = post_facebook(out, caption, published=False)
+        log("threads", "OK", post_threads(fb_source_url(vid), caption)); return
     if E.get("DRY_RUN") == "1" or not any(E.get(k) for k in ("FB_PAGE_TOKEN", "THREADS_TOKEN", "TIKTOK_TOKEN")):
         log("Chạy thử: chỉ làm video, không đăng, không ghi posted.json"); return
     rec = {"name": f["name"], "time": time.strftime("%Y-%m-%d %H:%M"), "song": song}
