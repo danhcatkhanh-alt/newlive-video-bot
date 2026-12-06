@@ -161,7 +161,7 @@ def post_threads(url, caption):
                                                "access_token": tok}, timeout=60)
     c.raise_for_status(); cid = c.json()["id"]
     for _ in range(40):
-        s = requests.get(f"https://graph.threads.net/v1.0/{cid}", params={"fields": "status", "access_token": tok}).json()
+        s = requests.get(f"https://graph.threads.net/v1.0/{cid}", params={"fields": "status,error_message", "access_token": tok}).json()
         if s.get("status") == "FINISHED": break
         if s.get("status") == "ERROR": raise RuntimeError(f"Threads xử lý lỗi: {s}")
         time.sleep(15)
