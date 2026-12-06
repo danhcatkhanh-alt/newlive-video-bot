@@ -43,7 +43,7 @@ jobs:
           retention-days: 7
       - if: ${{ always() && inputs.dry_run }}
         run: |
-          mkdir -p preview && cp "$(ls work/*_fb.mp4 | head -1)" preview/latest.mp4 || true
+          mkdir -p preview && cp "$(ls work/*.mp4 | grep -v -E '_fb|_tiktok|src' | head -1)" preview/latest.mp4 || true
           git config user.name "newlive-bot"; git config user.email "bot@users.noreply.github.com"
           git add preview/latest.mp4 && git commit -m "Video xem truoc" && git push || true
       - if: always()
