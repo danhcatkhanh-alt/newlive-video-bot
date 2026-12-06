@@ -178,6 +178,8 @@ def main():
     for name, fn in [("tiktok", lambda: post_tiktok(out_tt, caption)),
                      ("facebook", lambda: post_facebook(out_fb, caption)),
                      ("threads", lambda: post_threads(fb_source_url(rec["facebook"]), caption))]:
+        need = {"tiktok": "TIKTOK_TOKEN", "facebook": "FB_PAGE_TOKEN", "threads": "THREADS_TOKEN"}[name]
+        if not E.get(need): rec[name] = "chưa nối"; log(name, "bỏ qua, chưa có", need); continue
         try: rec[name] = fn(); log(name, "OK", rec[name])
         except Exception as e: rec[name] = f"LỖI: {e}"; errors.append(name); log(name, "LỖI", e)
     STATE.write_text(json.dumps(posted, ensure_ascii=False, indent=1))
