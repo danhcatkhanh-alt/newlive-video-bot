@@ -10,6 +10,10 @@ on:
         description: "Chỉ làm video để xem, không đăng"
         type: boolean
         default: true
+      check_only:
+        description: "Chỉ kiểm tra mã đăng nhập, không làm video"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency: dang-video
@@ -34,6 +38,7 @@ jobs:
           TIKTOK_TOKEN: ${{ secrets.TIKTOK_TOKEN }}
           TIKTOK_DIRECT: ${{ vars.TIKTOK_DIRECT }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          CHECK_ONLY: ${{ inputs.check_only && '1' || '0' }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:

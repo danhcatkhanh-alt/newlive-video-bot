@@ -191,11 +191,12 @@ def check_tokens():
     if E.get("THREADS_TOKEN"):
         try:
             r = requests.get("https://graph.threads.net/v1.0/me", params={"fields": "id,username", "access_token": E["THREADS_TOKEN"]}, timeout=30).json()
-            log("Threads:", r.get("username") or str(r)[:150], "| ID khớp:", str(r.get("id")) == E.get("THREADS_USER_ID", "").strip())
+            log("Threads:", r.get("username") or str(r)[:150], "| ID đúng là:", r.get("id"), "| ID đã nhập khớp:", str(r.get("id")) == E.get("THREADS_USER_ID", "").strip())
         except Exception as e: log("Threads: lỗi", type(e).__name__)
 
 def main():
     if E.get("DRY_RUN") == "1": check_tokens()
+    if E.get("CHECK_ONLY") == "1": return
     posted = json.loads(STATE.read_text()) if STATE.exists() else {}
     svc = drive()
     f = pick(svc, {} if E.get('DRY_RUN') == '1' else posted)  # preview ignores the posted list
