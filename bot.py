@@ -74,11 +74,14 @@ def text_png(text, font, size, out, fill, stroke, sw, max_w=None, gradient=None,
     if k: im.alpha_composite(k, (pad + tw + 6, int(H / 2 - k.height / 2)))
     im.save(out)
 
-def render(src, street, price, out, out_fb):
+def render(src, street, price, out, out_fb, used=()):
     """Copies the NewLive template: street title ~1-3s, 'Nhỉnh X🍠' all the time, 'Newlive có phòng xịn' at the bottom."""
     a = ROOT / "assets"
     songs = sorted((a / "music").glob("*.mp3"))
-    music = random.choice(songs) if songs else None  # no music yet -> silent track
+    # never reuse a song until every song has been used once; newest uses are at the end of `used`
+    fresh = [p for p in songs if p.stem not in used]
+    music = (random.choice(fresh) if fresh else max(songs, key=lambda p: list(used)[::-1].index(p.stem)
+             if p.stem in used else 10**6)) if songs else None  # no music -> silent track
     p_st, p_pr, p_nl = (out.with_suffix(f".{n}.png") for n in ("street", "price", "nl"))
     text_png(street.upper(), "BeVietnamPro-ExtraBoldItalic.ttf", 84, p_st, "black", "white", 5, max_w=1000)
     text_png(f"Nhỉnh {price}", "BeVietnamPro-ExtraBold.ttf", 56, p_pr, None, (20, 40, 90), 4,
@@ -92,7 +95,7 @@ def render(src, street, price, out, out_fb):
         "[v1][3:v]overlay=(W-w)/2+20:585-h/2[v2];"
         "[v2][4:v]overlay=(W-w)/2:1735-h/2[v]"
     )
-    run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(src), *(["-stream_loop", "-1", "-i", str(music)] if music else ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]),
+    run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(src), *(["-ss", E.get("MUSIC_SKIP", "5"), "-stream_loop", "-1", "-i", str(music)] if music else ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]),
          "-loop", "1", "-t", "30", "-i", str(p_st), "-i", str(p_pr), "-i", str(p_nl), "-i", str(p_st),
          "-filter_complex", vf, "-map", "[v]", "-map", "1:a",
          "-af", "atrim=0:30,afade=t=out:st=28.5:d=1.5", "-t", "30",
@@ -155,7 +158,8 @@ def main():
     work = ROOT / "work"; work.mkdir(exist_ok=True)
     src, out, out_fb = work / "src.mp4", work / f"{street}.mp4", work / f"{street}_fb.mp4"
     download(svc, f["id"], src)
-    song = render(src, street, price, out, out_fb)
+    used = [r.get("song") for r in posted.values()]
+    song = render(src, street, price, out, out_fb, used)
     if E.get("DRY_RUN") == "1" or not any(E.get(k) for k in ("FB_PAGE_TOKEN", "THREADS_TOKEN", "TIKTOK_TOKEN")):
         log("Chạy thử: chỉ làm video, không đăng, không ghi posted.json"); return
     rec = {"name": f["name"], "time": time.strftime("%Y-%m-%d %H:%M"), "song": song}
