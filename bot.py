@@ -210,7 +210,10 @@ def probe_threads():
     base = f"https://graph.threads.net/v1.0/{uid}"
     tests = [("văn bản", {"media_type": "TEXT", "text": "probe"}),
              ("video mẫu công khai", {"media_type": "VIDEO", "video_url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"})]
-    for name, data in tests:
+    for pid, rec in (json.loads(STATE.read_text()) if STATE.exists() else {}).items():
+        if str(rec.get("facebook", "")).isdigit():
+            tests.append((f"video đã đăng Facebook ({rec['name'][:20]})", {"media_type": "VIDEO", "video_url": fb_source_url(rec["facebook"])})); break
+    for name, data in tests[::-1][:1] if E.get("PROBE_LAST") == "1" else tests:
         c = requests.post(f"{base}/threads", data={**data, "access_token": tok}, timeout=60).json()
         if "id" not in c: log("Probe", name, "tạo lỗi:", str(c)[:250]); continue
         for _ in range(12):
