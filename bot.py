@@ -32,7 +32,7 @@ def restore_accents(street):
 
 def parse_name(name):
     """'Ba Tháng Hai Q10 - nhinh 5.mp4' -> ('Ba Tháng Hai - Quận 10', '5', '10')"""
-    m = re.match(r"(?i)\s*(.+?)\s+Q\.?\s*(\d+)\s*-\s*nh[iỉ]nh\s*([\d.,]+)", Path(name).stem)
+    m = re.match(r"(?i)\s*(.+?)[\s-]+(?:qu[aậ]n|q)\.?\s*(\d+)\s*[-–—_]*\s*(?:nh[iỉ]nh|gi[aá])?\s*([\d.,]+)", Path(name).stem)
     if not m: raise ValueError(f"Tên file sai mẫu '<Tên đường> Q<số> - nhinh <giá>': {name}")
     street, num, price = restore_accents(m.group(1).strip(" -")), m.group(2), m.group(3).replace(",", ".")
     return f"{street} - Quận {num}", price, num
