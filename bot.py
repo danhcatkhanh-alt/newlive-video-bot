@@ -46,19 +46,25 @@ def pick(svc, posted):
     return next((f for f in files if f["id"] not in posted), None)
 
 def fetch_drive_music(svc):
-    """Songs the user drops in a Drive sub-folder named 'Nhac' (inside the video folder) join the music pool."""
+    """Songs in a Drive sub-folder of the video folder named Nhac / Nhạc / Music join the music pool (and replace the built-in ones)."""
     folder = re.sub(r"[?#].*", "", E["GDRIVE_FOLDER_ID"].strip()).rstrip("/").split("/")[-1]
     kw = dict(supportsAllDrives=True, includeItemsFromAllDrives=True, fields="files(id,name)")
-    sub = svc.files().list(q=f"'{folder}' in parents and name='Nhac' and mimeType='application/vnd.google-apps.folder' and trashed=false", **kw).execute()["files"]
+    subs = svc.files().list(q=f"'{folder}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false", **kw).execute()["files"]
+    log("Thư mục con trong Drive:", [x["name"] for x in subs])
+    sub = [x for x in subs if _plain(x["name"]) in ("nhac", "music", "nhac nen")]
     if not sub: return 0
-    songs = svc.files().list(q=f"'{sub[0]['id']}' in parents and trashed=false and (mimeType contains 'audio/' or name contains '.mp3' or name contains '.m4a')", **kw).execute()["files"]
+    songs = svc.files().list(q=f"'{sub[0]['id']}' in parents and trashed=false and mimeType!='application/vnd.google-apps.folder'", **kw).execute()["files"]
+    songs = [f for f in songs if re.search(r"(?i)\.(mp3|m4a|wav|aac|ogg|flac)$", f["name"]) or True]
+    log("Bài nhạc trong thư mục:", [f["name"] for f in songs])
     d = ROOT / "assets" / "music"; d.mkdir(parents=True, exist_ok=True)
     for f in songs:
         p = d / ("drive-" + re.sub(r"[^\w.-]+", "_", Path(f["name"]).stem) + ".mp3")
         if not p.exists():
             raw = d / "tmp_dl"; download(svc, f["id"], raw)
-            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-vn", "-b:a", "192k", str(p)], check=True); raw.unlink()
-    return len(songs)
+            r = subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-vn", "-b:a", "192k", str(p)])
+            raw.unlink()
+            if r.returncode: log("Bỏ qua file không đọc được:", f["name"])
+    return len(list(d.glob("drive-*.mp3")))
 
 def download(svc, fid, out):
     with open(out, "wb") as fh:
@@ -105,7 +111,7 @@ def text_png(text, font, size, out, fill, stroke, sw, max_w=None, gradient=None,
 def render(src, street, price, out, out_fb, used=()):
     """Copies the NewLive template: street title ~1-3s, 'Nhỉnh X🍠' all the time, 'Newlive có phòng xịn' at the bottom."""
     a = ROOT / "assets"
-    songs = sorted((a / "music").glob("*.mp3"))
+    songs = sorted((a / "music").glob("drive-*.mp3")) or sorted((a / "music").glob("*.mp3"))  # the user's own songs first
     # never reuse a song until every song has been used once; newest uses are at the end of `used`
     fresh = [p for p in songs if p.stem not in used]
     music = (random.choice(fresh) if fresh else max(songs, key=lambda p: list(used)[::-1].index(p.stem)
@@ -120,7 +126,7 @@ def render(src, street, price, out, out_fb, used=()):
         "[2:v]format=rgba,fade=in:st=0.8:d=0.3:alpha=1,fade=out:st=2.7:d=0.3:alpha=1[st];"
         "[bg][5:v]overlay=(W-w)/2:510-h/2:enable='lt(t,0.1)'[v0];"  # frame 0 = TikTok cover: street + price
         "[v0][st]overlay=(W-w)/2:510-h/2:enable='between(t,0.8,3)'[v1];"
-        "[v1][3:v]overlay=(W-w)/2+20:585-h/2[v2];"
+        "[v1][3:v]overlay=(W-w)/2+20:655-h/2[v2];"
         "[v2][4:v]overlay=(W-w)/2:1735-h/2[v]"
     )
     run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(src), *(["-ss", E.get("MUSIC_SKIP", "5"), "-stream_loop", "-1", "-i", str(music)] if music else ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]),
