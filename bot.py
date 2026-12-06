@@ -186,7 +186,9 @@ def check_tokens():
     """Prints which accounts the saved tokens can reach (no posting, no secrets printed)."""
     try:
         r = requests.get(f"{G}/{E['FB_PAGE_ID']}", params={"fields": "name", "access_token": E["FB_PAGE_TOKEN"]}, timeout=30).json()
-        log("Facebook:", r.get("name") or r)
+        log("Facebook:", r.get("name") or str(r)[:200], "| ID Trang:", r.get("id"), "| ID đã nhập khớp:", str(r.get("id")) == E["FB_PAGE_ID"].strip())
+        d = requests.get(f"{G}/debug_token", params={"input_token": E["FB_PAGE_TOKEN"], "access_token": E["FB_PAGE_TOKEN"]}, timeout=30).json().get("data", {})
+        log("Mã Facebook: loại", d.get("type"), "| còn hiệu lực:", d.get("is_valid"), "| hết hạn (0 = không bao giờ):", d.get("expires_at"), "| quyền:", d.get("scopes"))
     except Exception as e: log("Facebook: lỗi", type(e).__name__)
     if E.get("THREADS_TOKEN"):
         try:
