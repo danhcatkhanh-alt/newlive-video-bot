@@ -1,8 +1,9 @@
 name: Dang video phong
 on:
-  schedule:
-    - cron: "0 4 * * *"   # 11:00 VN
-    - cron: "0 14 * * *"  # 21:00 VN
+  # TẠM DỪNG đến khi nối xong Threads + TikTok. Bật lại: bỏ dấu # ở 3 dòng dưới.
+  # schedule:
+  #   - cron: "0 4 * * *"   # 11:00 VN
+  #   - cron: "0 14 * * *"  # 21:00 VN
   workflow_dispatch:
     inputs:
       dry_run:
