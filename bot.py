@@ -156,7 +156,7 @@ def main():
     src, out, out_fb = work / "src.mp4", work / f"{street}.mp4", work / f"{street}_fb.mp4"
     download(svc, f["id"], src)
     song = render(src, street, price, out, out_fb)
-    if E.get("DRY_RUN") == "1":
+    if E.get("DRY_RUN") == "1" or not any(E.get(k) for k in ("FB_PAGE_TOKEN", "THREADS_TOKEN", "TIKTOK_TOKEN")):
         log("Chạy thử: chỉ làm video, không đăng, không ghi posted.json"); return
     rec = {"name": f["name"], "time": time.strftime("%Y-%m-%d %H:%M"), "song": song}
     posted[f["id"]] = rec; STATE.write_text(json.dumps(posted, ensure_ascii=False, indent=1))  # mark first: never post twice
