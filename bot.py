@@ -4,7 +4,7 @@ import json, os, re, random, subprocess, sys, time, requests
 from pathlib import Path
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
-from googleapiclient.http import MediaIoBaseDownload, MediaFileUpload
+from googleapiclient.http import MediaIoBaseDownload
 
 ROOT = Path(__file__).parent
 STATE = ROOT / "posted.json"
@@ -15,7 +15,7 @@ def log(*a): print(*a, flush=True)
 
 def drive():
     info = json.loads(E["GDRIVE_SA_JSON"])
-    creds = service_account.Credentials.from_service_account_info(info, scopes=["https://www.googleapis.com/auth/drive"])
+    creds = service_account.Credentials.from_service_account_info(info, scopes=["https://www.googleapis.com/auth/drive.readonly"])
     return build("drive", "v3", credentials=creds)
 
 def parse_name(name):
@@ -100,12 +100,13 @@ def render(src, street, price, out, out_fb):
          "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(out_fb)])
     return music.stem if music else "(không nhạc)"
 
-def public_url(svc, path):
-    """Upload rendered file to Drive, make it public, return a direct link (Threads needs a URL)."""
-    f = svc.files().create(body={"name": path.name, "parents": [E["GDRIVE_FOLDER_ID"]]},
-                           media_body=MediaFileUpload(str(path), resumable=True), fields="id").execute()
-    svc.permissions().create(fileId=f["id"], body={"type": "anyone", "role": "reader"}).execute()
-    return f"https://drive.google.com/uc?export=download&id={f['id']}", f["id"]
+def fb_source_url(vid):
+    """Public CDN link of the uploaded Facebook video; Threads needs a URL (a service account cannot store files on Drive)."""
+    for _ in range(40):
+        r = requests.get(f"{G}/{vid}", params={"fields": "source,status", "access_token": E["FB_PAGE_TOKEN"]}).json()
+        if r.get("source"): return r["source"]
+        time.sleep(15)
+    raise RuntimeError("Facebook chưa xử lý xong video, không lấy được link cho Threads")
 
 def post_facebook(path, caption):
     with open(path, "rb") as fh:
@@ -158,7 +159,7 @@ def main():
     errors = []
     for name, fn in [("tiktok", lambda: post_tiktok(out, caption)),
                      ("facebook", lambda: post_facebook(out_fb, caption)),
-                     ("threads", lambda: post_threads(public_url(svc, out_fb)[0], caption))]:
+                     ("threads", lambda: post_threads(fb_source_url(rec["facebook"]), caption))]:
         try: rec[name] = fn(); log(name, "OK", rec[name])
         except Exception as e: rec[name] = f"LỖI: {e}"; errors.append(name); log(name, "LỖI", e)
     STATE.write_text(json.dumps(posted, ensure_ascii=False, indent=1))
