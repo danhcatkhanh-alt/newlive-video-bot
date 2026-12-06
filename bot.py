@@ -18,11 +18,23 @@ def drive():
     creds = service_account.Credentials.from_service_account_info(info, scopes=["https://www.googleapis.com/auth/drive.readonly"])
     return build("drive", "v3", credentials=creds)
 
+def _plain(t):
+    import unicodedata
+    t = unicodedata.normalize("NFD", t.replace("đ", "d").replace("Đ", "D"))
+    return re.sub(r"\s+", " ", "".join(c for c in t if unicodedata.category(c) != "Mn")).strip().lower()
+
+def restore_accents(street):
+    """'Nguyen Trai' -> 'Nguyễn Trãi' using streets.txt (names that already have accents are kept)."""
+    if not street.isascii(): return street
+    f = ROOT / "streets.txt"
+    known = {_plain(l): l.strip() for l in f.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")} if f.exists() else {}
+    return known.get(_plain(street), street)
+
 def parse_name(name):
     """'Ba Tháng Hai Q10 - nhinh 5.mp4' -> ('Ba Tháng Hai - Quận 10', '5', '10')"""
     m = re.match(r"(?i)\s*(.+?)\s+Q\.?\s*(\d+)\s*-\s*nh[iỉ]nh\s*([\d.,]+)", Path(name).stem)
     if not m: raise ValueError(f"Tên file sai mẫu '<Tên đường> Q<số> - nhinh <giá>': {name}")
-    street, num, price = m.group(1).strip(" -"), m.group(2), m.group(3).replace(",", ".")
+    street, num, price = restore_accents(m.group(1).strip(" -")), m.group(2), m.group(3).replace(",", ".")
     return f"{street} - Quận {num}", price, num
 
 def pick(svc, posted):
@@ -31,6 +43,21 @@ def pick(svc, posted):
     files = svc.files().list(q=q, orderBy="createdTime", fields="files(id,name)",
                          supportsAllDrives=True, includeItemsFromAllDrives=True).execute()["files"]
     return next((f for f in files if f["id"] not in posted), None)
+
+def fetch_drive_music(svc):
+    """Songs the user drops in a Drive sub-folder named 'Nhac' (inside the video folder) join the music pool."""
+    folder = re.sub(r"[?#].*", "", E["GDRIVE_FOLDER_ID"].strip()).rstrip("/").split("/")[-1]
+    kw = dict(supportsAllDrives=True, includeItemsFromAllDrives=True, fields="files(id,name)")
+    sub = svc.files().list(q=f"'{folder}' in parents and name='Nhac' and mimeType='application/vnd.google-apps.folder' and trashed=false", **kw).execute()["files"]
+    if not sub: return 0
+    songs = svc.files().list(q=f"'{sub[0]['id']}' in parents and trashed=false and (mimeType contains 'audio/' or name contains '.mp3' or name contains '.m4a')", **kw).execute()["files"]
+    d = ROOT / "assets" / "music"; d.mkdir(parents=True, exist_ok=True)
+    for f in songs:
+        p = d / ("drive-" + re.sub(r"[^\w.-]+", "_", Path(f["name"]).stem) + ".mp3")
+        if not p.exists():
+            raw = d / "tmp_dl"; download(svc, f["id"], raw)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(raw), "-vn", "-b:a", "192k", str(p)], check=True); raw.unlink()
+    return len(songs)
 
 def download(svc, fid, out):
     with open(out, "wb") as fh:
@@ -88,7 +115,7 @@ def render(src, street, price, out, out_fb, used=()):
              gradient=((120, 255, 120), (0, 200, 230)), burst=True, emoji=True)
     text_png("Newlive có phòng xịn", "ZillaSlab-Bold.ttf", 76, p_nl, "white", (0, 0, 0, 90), 3)
     vf = (
-        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,trim=0:30,setpts=PTS-STARTPTS[bg];"
+        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,unsharp=5:5:0.7:5:5:0.0,setsar=1,fps=30,trim=0:30,setpts=PTS-STARTPTS[bg];"
         "[2:v]format=rgba,fade=in:st=0.8:d=0.3:alpha=1,fade=out:st=2.7:d=0.3:alpha=1[st];"
         "[bg][5:v]overlay=(W-w)/2:510-h/2:enable='lt(t,0.1)'[v0];"  # frame 0 = TikTok cover: street + price
         "[v0][st]overlay=(W-w)/2:510-h/2:enable='between(t,0.8,3)'[v1];"
@@ -98,8 +125,8 @@ def render(src, street, price, out, out_fb, used=()):
     run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(src), *(["-ss", E.get("MUSIC_SKIP", "5"), "-stream_loop", "-1", "-i", str(music)] if music else ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]),
          "-loop", "1", "-t", "30", "-i", str(p_st), "-i", str(p_pr), "-i", str(p_nl), "-i", str(p_st),
          "-filter_complex", vf, "-map", "[v]", "-map", "1:a",
-         "-af", "atrim=0:30,afade=t=out:st=28.5:d=1.5", "-t", "30",
-         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+         "-af", "atrim=0:30,loudnorm=I=-14:TP=-1.5:LRA=9,afade=t=out:st=28.5:d=1.5", "-t", "30",
+         "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
          "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)])
     run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(out), "-vf", "scale=720:-2", "-c:v", "libx264", "-b:v", "1500k",
          "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(out_fb)])
@@ -162,6 +189,8 @@ def main():
     f = pick(svc, posted)
     if not f: log("Hết video mới, bỏ qua."); return
     street, price, qnum = parse_name(f["name"])
+    try: log("Nhạc từ Drive:", fetch_drive_music(svc), "bài")
+    except Exception as e: log("Không đọc được thư mục Nhac:", type(e).__name__)
     caption = f"{street} | Nhỉnh {price}🍠 #phongtrogiare #phongtrosinhvien #canhodichvu #canhoquan{qnum} #newlivechothue"[:150]
     work = ROOT / "work"; work.mkdir(exist_ok=True)
     src, out, out_fb = work / "src.mp4", work / f"{street}.mp4", work / f"{street}_fb.mp4"
@@ -176,7 +205,7 @@ def main():
     out_tt = work / f"{street}_tiktok.mp4"  # no music: trending sound is added in the TikTok app when posting the draft
     run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(out), "-c:v", "copy", "-an", str(out_tt)])
     for name, fn in [("tiktok", lambda: post_tiktok(out_tt, caption)),
-                     ("facebook", lambda: post_facebook(out_fb, caption)),
+                     ("facebook", lambda: post_facebook(out, caption)),
                      ("threads", lambda: post_threads(fb_source_url(rec["facebook"]), caption))]:
         need = {"tiktok": "TIKTOK_TOKEN", "facebook": "FB_PAGE_TOKEN", "threads": "THREADS_TOKEN"}[name]
         if not E.get(need): rec[name] = "chưa nối"; log(name, "bỏ qua, chưa có", need); continue
