@@ -208,11 +208,12 @@ def probe_threads():
     """Creates (but never publishes) Threads containers to see which kind of input the API accepts."""
     uid, tok = E["THREADS_USER_ID"], E["THREADS_TOKEN"]
     base = f"https://graph.threads.net/v1.0/{uid}"
-    tests = [("văn bản", {"media_type": "TEXT", "text": "probe"}),
-             ("video mẫu công khai", {"media_type": "VIDEO", "video_url": "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"})]
-    for pid, rec in (json.loads(STATE.read_text()) if STATE.exists() else {}).items():
-        if str(rec.get("facebook", "")).isdigit():
-            tests.append((f"video đã đăng Facebook ({rec['name'][:20]})", {"media_type": "VIDEO", "video_url": fb_source_url(rec["facebook"])})); break
+    tests = []
+    w = ROOT / "work"; w.mkdir(exist_ok=True)
+    flower = w / "flower.mp4"
+    flower.write_bytes(requests.get("https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", timeout=60).content)
+    vid = post_facebook(flower, "probe", published=False)  # hidden (unpublished) Facebook video, never shown on the Page
+    tests.append(("video mẫu qua link Facebook", {"media_type": "VIDEO", "video_url": fb_source_url(vid)}))
     for name, data in tests[::-1][:1] if E.get("PROBE_LAST") == "1" else tests:
         c = requests.post(f"{base}/threads", data={**data, "access_token": tok}, timeout=60).json()
         if "id" not in c: log("Probe", name, "tạo lỗi:", str(c)[:250]); continue
