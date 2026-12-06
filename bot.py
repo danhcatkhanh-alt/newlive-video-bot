@@ -42,6 +42,7 @@ def pick(svc, posted):
     q = f"'{fid}' in parents and mimeType contains 'video/' and trashed=false"
     files = svc.files().list(q=q, orderBy="createdTime", fields="files(id,name)",
                          supportsAllDrives=True, includeItemsFromAllDrives=True).execute()["files"]
+    if E.get("DRY_RUN") == "1": files = files[::-1]  # preview: newest upload first
     return next((f for f in files if f["id"] not in posted), None)
 
 def fetch_drive_music(svc):
