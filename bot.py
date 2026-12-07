@@ -262,7 +262,11 @@ def main():
     street, price, qnum = parse_name(f["name"])
     try: log("Nhạc từ Drive:", fetch_drive_music(svc), "bài")
     except Exception as e: log("Không đọc được thư mục Nhac:", type(e).__name__)
-    caption = f"{street} | Nhỉnh {price}🍠 #phongtrogiare #phongtrosinhvien #canhodichvu #canhoquan{qnum} #newlivechothue"[:150]
+    tags = f"#phongtrogiare #phongtrosinhvien #canhodichvu #canhoquan{qnum} #newlivechothue"
+    caption_tt = f"{street} | Nhỉnh {price}🍠 {tags}"[:150]
+    caption = (f"{street} | Nhỉnh {price}🍠\n"
+               f"Phòng xịn, có sẵn nội thất, dọn vào ở ngay.\n"
+               f"Nhắn Zalo 0354.629.934 hoặc inbox page để xem phòng!\n{tags}")
     work = ROOT / "work"; work.mkdir(exist_ok=True)
     src, out, out_fb = work / "src.mp4", work / f"{street}.mp4", work / f"{street}_fb.mp4"
     download(svc, f["id"], src)
@@ -277,7 +281,7 @@ def main():
     errors = []
     out_tt = work / f"{street}_tiktok.mp4"  # no music: trending sound is added in the TikTok app when posting the draft
     run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(out), "-c:v", "copy", "-an", str(out_tt)])
-    for name, fn in [("tiktok", lambda: post_tiktok(out_tt, caption)),
+    for name, fn in [("tiktok", lambda: post_tiktok(out_tt, caption_tt)),
                      ("facebook", lambda: post_facebook(out, caption)),
                      ("threads", lambda: threads_via_repo(out_fb, caption))]:
         need = {"tiktok": "TIKTOK_TOKEN", "facebook": "FB_PAGE_TOKEN", "threads": "THREADS_TOKEN"}[name]
