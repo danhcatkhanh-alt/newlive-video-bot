@@ -1,0 +1,34 @@
+name: Dang bai tuyen dung
+on:
+  # 2 bài/ngày theo giờ VN, không tốn token Claude.
+  schedule:
+    - cron: "0 3 * * *"   # 10:00 VN
+    - cron: "0 12 * * *"  # 19:00 VN
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Chỉ in bài sẽ đăng, không đăng"
+        type: boolean
+        default: true
+      slot:
+        description: "Chọn lượt (số bất kỳ) để đổi bài/ảnh, để trống = theo giờ"
+        type: string
+        default: ""
+concurrency: dang-tuyen-dung
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q requests==2.32.3
+      - run: python dang_tuyen_dung.py
+        env:
+          THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+          THREADS_TOKEN: ${{ secrets.THREADS_TOKEN }}
+          FB_TD_PAGE_ID: ${{ secrets.FB_TD_PAGE_ID }}
+          FB_TD_PAGE_TOKEN: ${{ secrets.FB_TD_PAGE_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          SLOT: ${{ inputs.slot }}
